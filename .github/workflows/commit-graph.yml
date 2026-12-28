@@ -1,0 +1,36 @@
+name: Commit graph
+
+# Redraws assets/commits.svg from GitHub's own contribution calendar.
+on:
+  schedule:
+    - cron: "17 3 * * *" # every day at 06:17 in Riyadh
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/**"
+      - ".github/workflows/commit-graph.yml"
+
+permissions:
+  contents: write # only to commit the redrawn picture to this repo
+
+concurrency: commit-graph
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Draw the graph
+        run: python3 scripts/commit_graph.py "$GITHUB_REPOSITORY_OWNER"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Save it if it changed
+        run: |
+          git add assets/commits.svg
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Redraw commit graph"
+          git pull --rebase
+          git push
