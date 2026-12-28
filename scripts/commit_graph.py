@@ -1,7 +1,7 @@
-"""Draw the last 12 months of GitHub contributions in ASCII, bleeding.
+"""Draw the last 12 months of GitHub contributions as ASCII northern lights.
 
-The grid is one character per day, like the graph on a GitHub profile. The blood
-under each column shows that week: the longer the drip, the busier the week.
+The grid is one character per day, like the graph on a GitHub profile. The light
+above each column shows that week: the taller it is, the busier the week.
 
 In GitHub Actions this asks the GitHub API for the contribution calendar, using
 the token the workflow already has. Nothing is made up: if the request fails,
@@ -11,21 +11,26 @@ the script stops and the previous drawing stays in place.
     python3 scripts/commit_graph.py --file days.json {"2026-01-31": 4, ...}
 """
 import argparse
+import base64
 import datetime as dt
 import json
 import os
-import random
 import urllib.request
 from pathlib import Path
 
-from ascii import ASSETS, CH, svg
-
-OUT = ASSETS / "commits.svg"
-W, H = 840, 440
-LEFT, TOP, PITCH, ROW = 28, 112, 14.8, 19  # grid position and spacing
-SIZE = 18
-DRIP_TOP, LONGEST = TOP + 7 * ROW + 2, 10  # where blood starts, and rows for the busiest week
-LEVELS = [(".", "g"), ("+", "k"), ("o", "m"), ("8", "r"), ("@", "h")]
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parent / "assets" / "commits.svg"
+W, H = 840, 420
+LEFT, PITCH, ROW = 49, 14.1, 18  # grid position and spacing
+TOP = 238  # first grid row; the lights stand on it
+TALLEST, STEP = 10, 15  # rows for the busiest week, and their height
+LEVELS = [(".", "g0"), ("=", "g1"), ("*", "g2"), ("$", "g3"), ("@", "g4")]
+LIGHTS = "$*=;!:"  # from the ground up
+COLOURS = {
+    "g0": "#39434f", "g1": "#1d7a5f", "g2": "#17a077", "g3": "#2fd69a", "g4": "#c9ffe9",
+    "a0": "#2fd69a", "a1": "#22b98a", "a2": "#1d9a95", "a3": "#24709c", "a4": "#5a4aa0",
+    "w": "#e6edf3", "s": "#8b98a5",
+}
 QUERY = """query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{
 totalContributions weeks{contributionDays{date contributionCount}}}}}}"""
 
@@ -64,12 +69,21 @@ def glyphs(cls, spots):
     return f'<text class="{cls}" x="{xs}" y="{ys}">{text}</text>'
 
 
+def lights(x, rows, shift):
+    """One week's column of light: bright green at the ground, violet at the top."""
+    spots = {}
+    for r in range(rows):
+        up = r / TALLEST
+        char = LIGHTS[min(len(LIGHTS) - 1, int(up * len(LIGHTS) + shift))]
+        spots.setdefault(f"a{min(4, int(up * 5))}", []).append((char, x, TOP - 8 - r * STEP))
+    return "".join(glyphs(cls, s) for cls, s in spots.items())
+
+
 def draw(days, unit, stamp=""):
     total, top = sum(n for _, n in days), max(n for _, n in days)
     weeks = [days[i:i + 7] for i in range(0, len(days), 7)]
     sums = [sum(n for _, n in w) for w in weeks]
-    cells, months, drips, seen = {}, [], "", None
-    rng = random.Random(4)
+    cells, months, sky, seen = {}, [], "", None
     for w, week in enumerate(weeks):
         x = LEFT + w * PITCH
         for d, (_, n) in enumerate(week):
@@ -78,27 +92,32 @@ def draw(days, unit, stamp=""):
         month = week[0][0].replace(day=1)
         if month != seen:
             if seen and w < len(weeks) - 2:
-                months.append(f'<text class="s small" x="{x:.5g}" y="{TOP - 12}">{month.strftime("%b").lower()}</text>')
+                months.append(f'<text class="s small" x="{x:.5g}" y="{TOP + 7 * ROW + 24}">{month.strftime("%b").lower()}</text>')
             seen = month
         if sums[w]:
-            rows = max(1, round(LONGEST * sums[w] / max(sums)))
-            beat = f"animation-duration:{rng.uniform(3.2, 6.5):.1f}s;animation-delay:-{rng.uniform(0, 6):.1f}s"
-            tip = DRIP_TOP + rows * CH
-            strand = [("|", x, tip - r * CH) for r in range(1, rows + 1)]  # one spare row above, for the pull-back
-            fall = max(CH, H - tip)
-            drips += (f'<g class="hang" style="{beat}">{glyphs("m", strand)}{glyphs("r", [("O", x, tip)])}</g>'
-                      f'<text class="r drop" style="{beat};--fall:{fall:.0f}px" x="{x:.5g}" y="{tip + 4:.5g}">o</text>')
+            rows = max(1, round(TALLEST * sums[w] / max(sums)))
+            wait = f"animation-delay:-{(w * .37) % 4:.2f}s"
+            # Two versions of the column take turns, out of step with their neighbours, so the light ripples.
+            sky += (f'<g class="on" style="{wait}">{lights(x, rows, 0)}</g>'
+                    f'<g class="off" style="{wait}">{lights(x, rows, .9)}</g>')
     grid = "".join(glyphs(cls, cells.get(cls, [])) for _, cls in LEVELS)
-    css = f'''text{{font-size:{SIZE}px}}.small{{font-size:15px}}.big{{font-size:25px}}.g{{fill:#4a4b54}}.k{{fill:#a3142a}}.h{{fill:#ff6b78}}
-.hang{{animation:hang 5s steps(1) infinite}}.drop{{opacity:0;animation:drop 5s infinite}}
-@keyframes hang{{0%,100%{{transform:none}}62%{{transform:translateY(-{CH}px)}}80%{{transform:none}}}}
-@keyframes drop{{0%,61%{{transform:none;opacity:0;animation-timing-function:step-end}}62%{{transform:none;opacity:1;animation-timing-function:cubic-bezier(.5,0,.9,.6)}}80%{{transform:translateY(var(--fall));opacity:1}}81%,100%{{transform:translateY(var(--fall));opacity:0}}}}'''
-    head = f'<text class="w big" x="{LEFT}" y="52">{total:,} {unit}<tspan class="s"> in the last 12 months</tspan></text>'
+    head = f'<text class="w big" x="{LEFT}" y="48">{total:,} {unit}<tspan class="s"> in the last 12 months</tspan></text>'
     if stamp:
-        head += f'<text class="r small" x="{W - LEFT}" y="50" text-anchor="end">{stamp}</text>'
-    body = (f'<clipPath id="under"><rect y="{DRIP_TOP}" width="{W}" height="{H - DRIP_TOP}"/></clipPath>'
-            f'{head}{"".join(months)}{grid}<g clip-path="url(#under)">{drips}</g>')
-    return svg(W, H, "Commit graph", f"{total:,} {unit} in the last 12 months, one character per day.", body, css)
+        head += f'<text class="g3 small" x="{W - LEFT}" y="70" text-anchor="end">{stamp}</text>'
+    font = base64.b64encode((HERE / "mono.woff2").read_bytes()).decode()
+    inks = "".join(f".{k}{{fill:{v}}}" for k, v in COLOURS.items())
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">
+<title id="t">Commit graph</title><desc id="d">{total:,} {unit} in the last 12 months, one character per day.</desc>
+<style>@font-face{{font-family:a;src:url(data:font/woff2;base64,{font})}}
+text{{font:bold 17px a,monospace}}.small{{font-size:15px}}.big{{font-size:24px}}{inks}
+.on{{animation:on 4s ease-in-out infinite}}.off{{opacity:0;animation:off 4s ease-in-out infinite}}
+@keyframes on{{0%,30%,100%{{opacity:1}}50%,75%{{opacity:.12}}}}
+@keyframes off{{0%,30%,100%{{opacity:0}}50%,75%{{opacity:.75}}}}
+@media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}</style>
+<rect width="{W}" height="{H}" fill="#0d1117"/>
+{sky}{grid}{"".join(months)}{head}
+</svg>
+'''
 
 
 if __name__ == "__main__":
