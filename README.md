@@ -1,15 +1,19 @@
-<!-- 
+<!--
 <p align="center">
-  <img src="assets/spinning-torus.gif" alt="Northern lights over a snowy forest and lake, animated ASCII art" width="720">
+  <img src="assets/spinning-torus.gif" width="720">
 </p>
 
 <h1 align="center">osakai07</h1>
 -->
 
+<div align="center">
 
-[![GitHub stats](https://github-readme-insight-terminal-asci.vercel.app/svg/stats?user=osakai07&theme=ubuntu)](https://github-readme-insight-terminal-asci.vercel.app/)
+  <a href="https://github-readme-insight-terminal-asci.vercel.app/">
+    <img src="https://github-readme-insight-terminal-asci.vercel.app/svg/stats?user=osakai07&theme=ubuntu" alt="GitHub Terminal Stats" width="720">
+  </a>
 
+  <br><br>
 
-<p align="center">
-  <img src="assets/commits.svg" alt="My GitHub contribution graph for the last year, one square per day. Brighter squares are busier days." width="720">
-</p>
+  <img src="assets/commits.svg" alt="GitHub Contribution Graph" width="720">
+
+</div>
